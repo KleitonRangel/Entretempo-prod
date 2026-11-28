@@ -97,6 +97,68 @@ describe("normalizeItem", () => {
     ]);
   });
 
+  it("converte snake_case do Supabase para camelCase (regressão bug capa sumindo no F5)", () => {
+    // Simula exatamente o que o Supabase retorna: colunas em snake_case
+    const rowFromSupabase = {
+      id: "test-1",
+      title: "Silksong",
+      type: "game" as const,
+      status: "current" as const,
+      order: 0,
+      in_progress: true,
+      cover_url: "https://image.cinemeta.io/covers/silksong.jpg",
+      cover_source: "Cinemeta",
+      source: "Cinemeta",
+      external_id: "abc123",
+      external_url: "https://howlongtobeat.com/game/123",
+      year: 2024,
+      description: "Teste",
+      game_times: { main: 80, mainExtra: null, completionist: 120 },
+      game_time_mode: "main" as const,
+      episodes: null,
+      episode_minutes: null,
+      seasons: null,
+      season_episodes: [
+        { season: 1, episodes: 5, coverUrl: "https://tvmaze.com/cover/s1.jpg" },
+      ],
+      selected_seasons: [],
+      speed: 1.2,
+      runtime: null,
+      created_at: Date.now(),
+      updated_at: Date.now(),
+      finished_at: null,
+      discarded_at: null,
+      sample: false,
+    };
+
+    const item = normalizeItem(rowFromSupabase);
+
+    expect(item).not.toBeNull();
+    // Verifica a conversão crítica que causava o bug das capas sumindo
+    expect(item?.coverUrl).toBe("https://image.cinemeta.io/covers/silksong.jpg");
+    expect(item?.coverSource).toBe("Cinemeta");
+    expect(item?.externalId).toBe("abc123");
+    expect(item?.externalUrl).toBe("https://howlongtobeat.com/game/123");
+    // Outros campos snake_case → camelCase
+    expect(item?.inProgress).toBe(true);
+    expect(item?.gameTimeMode).toBe("main");
+    expect(item?.episodeMinutes).toBeNull();
+  });
+
+  it("prioriza camelCase sobre snake_case quando ambos estão presentes", () => {
+    const item = normalizeItem({
+      title: "Teste",
+      type: "movie" as const,
+      coverUrl: "https://camelcase.com/cover.jpg",
+      cover_url: "https://snakecase.com/cover.jpg",
+      externalId: "camel-id",
+      external_id: "snake-id",
+    });
+
+    expect(item?.coverUrl).toBe("https://camelcase.com/cover.jpg");
+    expect(item?.externalId).toBe("camel-id");
+  });
+
   it("rejeita itens sem título", () => {
     expect(normalizeItem({ type: "game" })).toBeNull();
     expect(normalizeItem(null)).toBeNull();

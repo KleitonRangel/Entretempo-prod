@@ -95,6 +95,15 @@ function normalizeSelectedSeasons(raw: unknown, available: SeasonEpisodes[]): nu
   return [...selected].sort((first, second) => first - second);
 }
 
+/**
+ * Normaliza um item vindo de qualquer origem (Supabase com colunas snake_case,
+ * ou importação/local com camelCase). Prioriza camelCase; se ausente, usa o
+ * equivalente snake_case do Supabase.
+ */
+function field<T extends Record<string, unknown>>(obj: T, camel: string, snake: string): unknown {
+  return obj[camel] ?? obj[snake];
+}
+
 export function normalizeItem(raw: unknown, index = 0): Item | null {
   if (!raw || typeof raw !== "object") return null;
   const source = raw as Record<string, unknown>;
@@ -104,23 +113,26 @@ export function normalizeItem(raw: unknown, index = 0): Item | null {
 
   const type = isMediaType(source.type) ? source.type : "game";
   const status = isStatus(source.status) ? source.status : "current";
-  const rawTimes = (source.gameTimes ?? {}) as Record<string, unknown>;
-  const speedValue = Number(source.speed);
-  const seasonEpisodes = normalizeSeasonEpisodes(source.seasonEpisodes);
-  const selectedSeasons = normalizeSelectedSeasons(source.selectedSeasons, seasonEpisodes);
+  const rawTimes = (field(source, "gameTimes", "game_times") ?? {}) as Record<string, unknown>;
+  const speedValue = Number(field(source, "speed", "speed"));
+  const seasonEpisodes = normalizeSeasonEpisodes(field(source, "seasonEpisodes", "season_episodes"));
+  const selectedSeasons = normalizeSelectedSeasons(
+    field(source, "selectedSeasons", "selected_seasons"),
+    seasonEpisodes,
+  );
 
   return {
     id: stringOr(source.id) || uid(),
     title,
     type,
     status,
-    order: numberOrNull(source.order) ?? index,
-    inProgress: Boolean(source.inProgress) && status === "current",
-    coverUrl: stringOr(source.coverUrl),
-    coverSource: stringOr(source.coverSource),
+    order: numberOrNull(field(source, "order", "order")) ?? index,
+    inProgress: Boolean(field(source, "inProgress", "in_progress")) && status === "current",
+    coverUrl: stringOr(field(source, "coverUrl", "cover_url")),
+    coverSource: stringOr(field(source, "coverSource", "cover_source")),
     source: stringOr(source.source),
-    externalId: stringOr(source.externalId),
-    externalUrl: stringOr(source.externalUrl),
+    externalId: stringOr(field(source, "externalId", "external_id")),
+    externalUrl: stringOr(field(source, "externalUrl", "external_url")),
     year: numberOrNull(source.year),
     description: stringOr(source.description),
     gameTimes: {
@@ -128,19 +140,21 @@ export function normalizeItem(raw: unknown, index = 0): Item | null {
       mainExtra: numberOrNull(rawTimes.mainExtra),
       completionist: numberOrNull(rawTimes.completionist),
     },
-    gameTimeMode: isGameMode(source.gameTimeMode) ? source.gameTimeMode : "main",
+    gameTimeMode: isGameMode(field(source, "gameTimeMode", "game_time_mode"))
+      ? (field(source, "gameTimeMode", "game_time_mode") as GameTimeMode)
+      : "main",
     episodes: numberOrNull(source.episodes),
-    episodeMinutes: numberOrNull(source.episodeMinutes),
+    episodeMinutes: numberOrNull(field(source, "episodeMinutes", "episode_minutes")),
     seasons: numberOrNull(source.seasons),
     seasonEpisodes,
     selectedSeasons,
     speed: (isSpeed(speedValue) ? speedValue : 1) as Speed,
     runtime: numberOrNull(source.runtime),
-    createdAt: numberOrNull(source.createdAt) ?? Date.now(),
-    updatedAt: numberOrNull(source.updatedAt) ?? Date.now(),
-    finishedAt: numberOrNull(source.finishedAt),
-    discardedAt: numberOrNull(source.discardedAt),
-    sample: Boolean(source.sample),
+    createdAt: numberOrNull(field(source, "createdAt", "created_at")) ?? Date.now(),
+    updatedAt: numberOrNull(field(source, "updatedAt", "updated_at")) ?? Date.now(),
+    finishedAt: numberOrNull(field(source, "finishedAt", "finished_at")),
+    discardedAt: numberOrNull(field(source, "discardedAt", "discarded_at")),
+    sample: Boolean(field(source, "sample", "sample")),
   };
 }
 
@@ -229,6 +243,7 @@ export async function loadFromSupabase(userId: string): Promise<Item[]> {
       .order("order", { ascending: true });
 
     if (error || !Array.isArray(data)) return [];
+
 
     return data.map(normalizeItem).filter((item): item is Item => item !== null);
   } catch {

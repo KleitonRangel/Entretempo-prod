@@ -1,22 +1,8 @@
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  arrayMove,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { Item, NewItemInput, Status, ToastState } from "./types";
 import { STATUS_META, TYPE_META } from "./lib/catalog";
+
 import {
   clearSupabase,
   createItem,
@@ -25,7 +11,7 @@ import {
   syncToSupabase,
 } from "./lib/storage";
 import { getSession, onAuthChange, signOut } from "./lib/auth";
-import { formatCompact, itemDuration, normalizeTitle } from "./lib/time";
+import { formatCompact, itemDuration } from "./lib/time";
 import { AddItemModal } from "./components/AddItemModal";
 import { CoverPicker } from "./components/CoverPicker";
 import { DataModal } from "./components/DataModal";
@@ -68,7 +54,6 @@ export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [items, setItems] = useState<Item[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<Status>("current");
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -77,18 +62,15 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [showSampleNote, setShowSampleNote] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"current" | "finished" | "discarded">("current");
   const searchRef = useRef<HTMLInputElement>(null);
+  const heroRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<number | null>(null);
 
   const userId = session?.user.id ?? null;
 
   const isMac =
     typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
 
   // Sessão do Supabase Auth (persistida pelo próprio cliente).
   useEffect(() => {
@@ -193,15 +175,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [addOpen, dataOpen]);
 
-  const visibleItems = useMemo(() => {
-    const query = normalizeTitle(search);
-
-    return items
-      .filter((item) => item.status === activeTab)
-      .filter((item) => !query || normalizeTitle(item.title).includes(query))
-      .sort((first, second) => first.order - second.order || first.createdAt - second.createdAt);
-  }, [items, activeTab, search]);
-
   const counts = useMemo(() => {
     return TABS.reduce(
       (accumulator, status) => {
@@ -212,8 +185,24 @@ export default function App() {
     );
   }, [items]);
 
+  const activeMeta = STATUS_META[activeTab];
+
+  // Grid width hint — limits columns for large grids to prevent full-width stretch
+  const gridCountAttr = (count: number) => (count > 6 ? "large" : String(count));
+
   const currentItems = useMemo(
     () => items.filter((item) => item.status === "current"),
+    [items],
+  );
+
+  const inProgressItems = currentItems.filter((item) => item.inProgress);
+  const queueItems = currentItems.filter((item) => !item.inProgress);
+  const finishedItems = useMemo(
+    () => items.filter((item) => item.status === "finished"),
+    [items],
+  );
+  const discardedItems = useMemo(
+    () => items.filter((item) => item.status === "discarded"),
     [items],
   );
 
@@ -222,10 +211,7 @@ export default function App() {
     [currentItems],
   );
 
-  const inProgressItems = currentItems.filter((item) => item.inProgress);
   const coverItem = coverItemId ? items.find((item) => item.id === coverItemId) ?? null : null;
-  const dragDisabled = search.trim().length > 0;
-  const activeMeta = STATUS_META[activeTab];
 
   function notify(
     message: string,
@@ -266,7 +252,6 @@ export default function App() {
     const item = createItem(input, nextOrder("current"));
     setItems((current) => [...current, item]);
     setSearch("");
-    setActiveTab("current");
     setExpandedId(null);
     setAddOpen(false);
     setHighlightId(item.id);
@@ -288,7 +273,7 @@ export default function App() {
     patchItem(id, { inProgress: !current.inProgress });
     notify(
       current.inProgress
-        ? `${current.title} saiu de “em andamento”.`
+        ? `${current.title} saiu de "em andamento".`
         : `${current.title} está em andamento.`,
     );
   }
@@ -368,28 +353,7 @@ export default function App() {
     if (userId) void clearSupabase(userId);
   }
 
-  function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || active.id === over.id || dragDisabled) return;
-
-    const oldIndex = visibleItems.findIndex((item) => item.id === active.id);
-    const newIndex = visibleItems.findIndex((item) => item.id === over.id);
-    if (oldIndex < 0 || newIndex < 0) return;
-
-    const reordered = arrayMove(visibleItems, oldIndex, newIndex);
-    const orderMap = new Map(reordered.map((item, index) => [item.id, index]));
-
-    setItems((current) =>
-      current.map((item) =>
-        orderMap.has(item.id)
-          ? { ...item, order: orderMap.get(item.id) ?? item.order }
-          : item,
-      ),
-    );
-  }
-
   const sampleCount = items.filter((item) => item.sample).length;
-  const firstInProgress = inProgressItems[0];
 
   if (session === undefined) {
     return (
@@ -435,6 +399,7 @@ export default function App() {
             className="ghost-button"
             onClick={() => setDataOpen(true)}
             title="Backup e armazenamento"
+            data-hide-sticky
           >
             <Icon name="database" size={16} />
             <span>Dados</span>
@@ -448,6 +413,7 @@ export default function App() {
             className="ghost-button"
             onClick={() => void signOut()}
             title={session.user.email ? `Sair de ${session.user.email}` : "Sair da conta"}
+            data-hide-sticky
           >
             <Icon name="logout" size={16} />
             <span>Sair</span>
@@ -456,7 +422,7 @@ export default function App() {
       </header>
 
       <main className="content">
-        <section className="hero">
+        <section className="hero" ref={heroRef}>
           <div className="hero-copy">
             <p className="eyebrow">Sua fila pessoal</p>
             <h1>
@@ -467,16 +433,16 @@ export default function App() {
             <p className="subtitle">
               Jogos, filmes e séries esperando por você — na ordem certa.
             </p>
-            {firstInProgress ? (
+            {inProgressItems.length > 0 && (
               <p className="now-line">
                 <span className="pulse-dot" />
                 <span>Em andamento:</span>
-                <strong>{firstInProgress.title}</strong>
+                <strong>{inProgressItems[0].title}</strong>
                 {inProgressItems.length > 1 ? (
                   <span className="now-more">+{inProgressItems.length - 1}</span>
                 ) : null}
               </p>
-            ) : null}
+            )}
           </div>
 
           <div className="hero-stats">
@@ -497,106 +463,101 @@ export default function App() {
           </div>
         </section>
 
-        <section className="list-section">
-          <div className="tabs-row">
-            <nav className="tabs" aria-label="Status da lista">
-              {TABS.map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  className={activeTab === status ? "tab is-active" : "tab"}
-                  aria-pressed={activeTab === status}
-                  onClick={() => {
-                    setActiveTab(status);
-                    setExpandedId(null);
-                  }}
-                >
-                  {STATUS_META[status].label}
-                  <span>{counts[status]}</span>
-                </button>
-              ))}
-            </nav>
-
-            <label className="search-field">
-              <Icon name="search" size={17} />
-              <input
-                ref={searchRef}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar na lista..."
-                aria-label="Buscar na lista"
-                spellCheck={false}
-              />
-              {search ? (
-                <button
-                  type="button"
-                  className="clear-search"
-                  onClick={() => setSearch("")}
-                  aria-label="Limpar busca"
-                >
-                  <Icon name="close" size={13} />
-                </button>
-              ) : (
-                <kbd>{isMac ? "⌘ K" : "Ctrl K"}</kbd>
-              )}
-            </label>
-          </div>
-
-          <div className="list-heading">
-            <div>
-              <h2>{activeMeta.label}</h2>
-              <p>{activeMeta.description}</p>
-            </div>
-            <div className="list-tools">
-              {inProgressItems.length > 0 && activeTab === "current" ? (
-                <span className="progress-count">
-                  <span className="pulse-dot" />
-                  {inProgressItems.length} em andamento
-                </span>
-              ) : null}
-              <span className={dragDisabled ? "drag-hint is-disabled" : "drag-hint"}>
-                <Icon name="grip" size={14} />
-                {dragDisabled ? "Limpe a busca para reordenar" : "Arraste para ordenar"}
-              </span>
-            </div>
-          </div>
-
-          {showSampleNote && sampleCount > 0 ? (
-            <div className="sample-note">
-              <span className="sample-note-icon">
-                <Icon name="sparkle" size={16} />
-              </span>
-              <p>
-                Estes são <strong>itens de exemplo</strong> para você sentir a lista. Edite,
-                arraste ou comece do zero.
-              </p>
-              <button type="button" className="text-button" onClick={clearSamples}>
-                Começar do zero
+        {/* Tabs row — sticky when scrolled past hero */}
+        <div className="tabs-row">
+          <nav className="tabs" aria-label="Status da lista">
+            {TABS.map((status) => (
+              <button
+                key={status}
+                type="button"
+                className={`${activeTab === status ? "tab is-active" : "tab"}`}
+                onClick={() => setActiveTab(status)}
+              >
+                {STATUS_META[status].label}
+                <span>{counts[status]}</span>
               </button>
+            ))}
+          </nav>
+
+          <label className="search-field">
+            <Icon name="search" size={17} />
+            <input
+              ref={searchRef}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Buscar na lista..."
+              aria-label="Buscar na lista"
+              spellCheck={false}
+            />
+            {search ? (
               <button
                 type="button"
-                className="icon-button small"
-                onClick={() => setShowSampleNote(false)}
-                aria-label="Ocultar aviso de exemplos"
+                className="clear-search"
+                onClick={() => setSearch("")}
+                aria-label="Limpar busca"
               >
-                <Icon name="close" size={14} />
+                <Icon name="close" size={13} />
               </button>
-            </div>
-          ) : null}
+            ) : (
+              <kbd>{isMac ? "⌘ K" : "Ctrl K"}</kbd>
+            )}
+          </label>
+        </div>
 
-          {visibleItems.length > 0 ? (
-            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <SortableContext
-                items={visibleItems.map((item) => item.id)}
-                strategy={verticalListSortingStrategy}
-              >
-                <div className="item-list">
-                  {visibleItems.map((item) => (
+        {/* Tab content */}
+        {activeTab === "current" && (
+          <section className="list-section">
+            <div className="list-heading">
+              <div>
+                <h2>{activeMeta.label}</h2>
+                <p>{activeMeta.description}</p>
+              </div>
+              <div className="list-tools">
+                {inProgressItems.length > 0 ? (
+                  <span className="progress-count">
+                    <span className="pulse-dot" />
+                    {inProgressItems.length} em andamento
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            {showSampleNote && sampleCount > 0 ? (
+              <div className="sample-note">
+                <span className="sample-note-icon">
+                  <Icon name="sparkle" size={16} />
+                </span>
+                <p>
+                  estes são <strong>itens de exemplo</strong>. Edite, comece do zero.
+                </p>
+                <button type="button" className="text-button" onClick={clearSamples}>
+                  Começar do zero
+                </button>
+                <button
+                  type="button"
+                  className="icon-button small"
+                  onClick={() => setShowSampleNote(false)}
+                  aria-label="Ocultar aviso de exemplos"
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            ) : null}
+
+            {/* Em andamento */}
+            {inProgressItems.length > 0 && (
+              <div className="item-section">
+                <div className="section-header">
+                  <h3>Em andamento</h3>
+                  <span>O que você está consumindo agora</span>
+                </div>
+                <div className="item-grid" data-count={gridCountAttr(inProgressItems.length)}>
+                  {inProgressItems.map((item) => (
                     <ItemCard
                       key={item.id}
                       item={item}
                       expanded={expandedId === item.id}
-                      dragDisabled={dragDisabled}
+                      dragDisabled={true}
                       highlighted={highlightId === item.id}
                       onToggleExpand={() =>
                         setExpandedId((current) => (current === item.id ? null : item.id))
@@ -609,33 +570,176 @@ export default function App() {
                     />
                   ))}
                 </div>
-              </SortableContext>
-            </DndContext>
-          ) : (
-            <div className="empty-state">
-              <span className="empty-icon">
-                <Icon name={search ? "search" : TYPE_META.game.icon} size={24} />
-              </span>
-              <h3>{search ? "Nenhum item encontrado" : activeMeta.emptyTitle}</h3>
-              <p>
-                {search
-                  ? `Nada na lista combina com “${search.trim()}”.`
-                  : activeMeta.emptyCopy}
-              </p>
-              {search ? (
-                <button type="button" className="text-button" onClick={() => setSearch("")}>
-                  <Icon name="arrowLeft" size={15} />
-                  Limpar busca
-                </button>
-              ) : (
-                <button type="button" className="primary-button" onClick={() => setAddOpen(true)}>
-                  <Icon name="plus" size={16} />
-                  Adicionar primeiro item
-                </button>
-              )}
+              </div>
+            )}
+
+            {/* Fila */}
+            {queueItems.length > 0 && (
+              <div className="item-section">
+                <div className="section-header">
+                  <h3>Fila</h3>
+                  <span>O que ainda vai começar</span>
+                </div>
+                <div className="item-grid" data-count={gridCountAttr(queueItems.length)}>
+                  {queueItems.map((item) => (
+                    <ItemCard
+                      key={item.id}
+                      item={item}
+                      expanded={expandedId === item.id}
+                      dragDisabled={true}
+                      highlighted={highlightId === item.id}
+                      onToggleExpand={() =>
+                        setExpandedId((current) => (current === item.id ? null : item.id))
+                      }
+                      onPatch={(patch) => patchItem(item.id, patch)}
+                      onOpenCover={() => setCoverItemId(item.id)}
+                      onMove={(status) => moveItem(item.id, status)}
+                      onDelete={() => deleteItem(item.id)}
+                      onToggleProgress={() => toggleProgress(item.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {inProgressItems.length === 0 && queueItems.length === 0 && (
+              <div className="empty-state">
+                <span className="empty-icon">
+                  <Icon name={search ? "search" : TYPE_META.game.icon} size={24} />
+                </span>
+                <h3>{search ? "Nenhum item encontrado" : "Nada na fila ainda"}</h3>
+                <p>
+                  {search
+                    ? `Nada na lista combina com "${search.trim()}".`
+                    : "Adicione jogos, filmes ou séries para começar."}
+                </p>
+                {search ? (
+                  <button type="button" className="text-button" onClick={() => setSearch("")}>
+                    <Icon name="arrowLeft" size={15} />
+                    Limpar busca
+                  </button>
+                ) : (
+                  <button type="button" className="primary-button" onClick={() => setAddOpen(true)}>
+                    <Icon name="plus" size={16} />
+                    Adicionar primeiro item
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "finished" && (
+          <section className="list-section">
+            <div className="list-heading">
+              <div>
+                <h2>{activeMeta.label}</h2>
+                <p>{activeMeta.description}</p>
+              </div>
             </div>
-          )}
-        </section>
+
+            {finishedItems.length > 0 ? (
+              <div className="item-grid" data-count={gridCountAttr(finishedItems.length)}>
+                {finishedItems.map((item) => (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    expanded={expandedId === item.id}
+                    dragDisabled={true}
+                    highlighted={highlightId === item.id}
+                    onToggleExpand={() =>
+                      setExpandedId((current) => (current === item.id ? null : item.id))
+                    }
+                    onPatch={(patch) => patchItem(item.id, patch)}
+                    onOpenCover={() => setCoverItemId(item.id)}
+                    onMove={(status) => moveItem(item.id, status)}
+                    onDelete={() => deleteItem(item.id)}
+                    onToggleProgress={() => toggleProgress(item.id)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <span className="empty-icon">
+                  <Icon name={search ? "search" : TYPE_META.game.icon} size={24} />
+                </span>
+                <h3>{search ? "Nenhum item encontrado" : "Nada finalizado ainda"}</h3>
+                <p>
+                  {search
+                    ? `Nada na lista combina com "${search.trim()}".`
+                    : "Itens finalizados aparecerão aqui."}
+                </p>
+                {search ? (
+                  <button type="button" className="text-button" onClick={() => setSearch("")}>
+                    <Icon name="arrowLeft" size={15} />
+                    Limpar busca
+                  </button>
+                ) : (
+                  <button type="button" className="primary-button" onClick={() => setAddOpen(true)}>
+                    <Icon name="plus" size={16} />
+                    Adicionar primeiro item
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "discarded" && (
+          <section className="list-section">
+            <div className="list-heading">
+              <div>
+                <h2>{activeMeta.label}</h2>
+                <p>{activeMeta.description}</p>
+              </div>
+            </div>
+
+            {discardedItems.length > 0 ? (
+              <div className="item-grid" data-count={gridCountAttr(discardedItems.length)}>
+                {discardedItems.map((item) => (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    expanded={expandedId === item.id}
+                    dragDisabled={true}
+                    highlighted={highlightId === item.id}
+                    onToggleExpand={() =>
+                      setExpandedId((current) => (current === item.id ? null : item.id))
+                    }
+                    onPatch={(patch) => patchItem(item.id, patch)}
+                    onOpenCover={() => setCoverItemId(item.id)}
+                    onMove={(status) => moveItem(item.id, status)}
+                    onDelete={() => deleteItem(item.id)}
+                    onToggleProgress={() => toggleProgress(item.id)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <span className="empty-icon">
+                  <Icon name={search ? "search" : TYPE_META.game.icon} size={24} />
+                </span>
+                <h3>{search ? "Nenhum item encontrado" : "Nada descartado ainda"}</h3>
+                <p>
+                  {search
+                    ? `Nada na lista combina com "${search.trim()}".`
+                    : "Itens descartados aparecerão aqui."}
+                </p>
+                {search ? (
+                  <button type="button" className="text-button" onClick={() => setSearch("")}>
+                    <Icon name="arrowLeft" size={15} />
+                    Limpar busca
+                  </button>
+                ) : (
+                  <button type="button" className="primary-button" onClick={() => setAddOpen(true)}>
+                    <Icon name="plus" size={16} />
+                    Adicionar primeiro item
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       <footer className="site-footer">

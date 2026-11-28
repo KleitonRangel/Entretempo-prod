@@ -1,15 +1,34 @@
 # Agências e Ferramentas
 
+## ⚠️ REGRAS DE COMPORTAMENTO DO AGENTE (OBRIGATÓRIO)
+
+### 🛑 NUNCA entre em loops de leitura/releitura!
+
+**Sintoma:** ler o mesmo arquivo múltiplas vezes sem fazer progresso, repetir a mesma operação `read` com os mesmos parâmetros.
+
+**Regra absoluta:**
+- Leia cada arquivo **UMA ÚNICA VEZ** e guarde o conteúdo na memória.
+- Se precisa de mais contexto, leia **outros arquivos**, não o mesmo.
+- Após ler um arquivo, **use imediatamente** o que aprendeu — nunca releia.
+- Máximo: **1 leitura por arquivo** antes de começar a editar.
+- Se não tem informação suficiente, **faça uma única leitura complementar**. Não itere.
+
+### 🛑 NUNCA repita tool calls idênticos!
+
+Se uma `read` já foi feita e retornou o mesmo conteúdo, **pare de ler e comece a agir** (editar, construir, testar).
+
+---
+
 ## Sobre Nós
 
 Somos uma equipe de desenvolvimento focado em criar aplicações web modernas. Nosso objetivo é fornecer ferramentas completas para deployment, testes e integração com APIs como Supabase.
 
 ## Resumo do Projeto
 
-- **Entretempo** - Aplicativo de entretenimento com integração Supabase
+- **Entretempo** - Aplicativo de entretenimento com autenticação Supabase
 - **Framework** - Vite + React (frontend) + Netlify Functions (API)
-- **Teste** - 58 testes passando no Vitest, incluindo bugs corrigidos
-- **Deploy** - Netlify (free tier — sem limite de deploys!)
+- **Teste** - 97 testes passando no Vitest (58 originais + 13 API client + 4 auth + 2 rate-limit + 3 session)
+- **Deploy** - Netlify — [https://entretempo-app.netlify.app](https://entretempo-app.netlify.app)
 
 ---
 
@@ -24,6 +43,25 @@ Cada push ao GitHub **dispara automaticamente** um deploy no Netlify. O free tie
 - Faça **UM ÚNICO COMMIT** com todas as alterações.
 - Force-push **APENAS UMA VEZ** quando estiver 100% pronto para produção.
 
+### 🛑 NUNCA faça commits sem me avisar primeiro!
+
+**Regra absoluta:** O agente **NUNCA** executa `git add`, `git commit` ou `git push` sozinho. Antes de qualquer commit, o agente deve:
+
+1. **Parar e informar ao usuário** que todas as alterações estão prontas
+2. **Mostrar o resumo** do que foi alterado (arquivos modificados, testes, build)
+3. **Aguardar confirmação explícita** do usuário antes de executar qualquer comando git
+
+```
+Fluxo correto:
+1. Agente faz TODAS as alterações no código
+2. Rode npm test → deve passar
+3. Rode npx vite build → deve compilar
+4. AGENTE PARA e pergunta: "Tudo pronto para commit? (sim/não)"
+5. SOMENTE APÓS confirmação do usuário: git add . → commit → force-push
+```
+
+> ⚠️ **Mesmo que todos os testes passem e o build compile, o agente NÃO executa commits sem permissão explícita do usuário.**
+
 ### 🛑 NUNCA faça commits pequenos apenas para testar!
 
 Cada commit = deploy automático no Netlify. Se você precisa fazer 5 tentativas, são 5 deploys gastos.
@@ -31,7 +69,7 @@ Cada commit = deploy automático no Netlify. Se você precisa fazer 5 tentativas
 **Fluxo correto:**
 ```
 1. Faça TODAS as alterações necessárias
-2. Rode npm test → deve passar 58/58
+2. Rode npm test → deve passar 97/97
 3. Rode npx vite build → deve compilar sem erros
 4. Rode powershell -ExecutionPolicy Bypass -File validate-deploy.ps1 contra a URL de produção existente
 5. SOMENTE SE TUDO PASSAR: git add . → commit único → force-push UMA VEZ
@@ -40,12 +78,36 @@ Cada commit = deploy automático no Netlify. Se você precisa fazer 5 tentativas
 ### ✅ Deploy no Netlify (CORRETO)
 
 - **Repo GitHub**: `https://github.com/KleitonRangel/Entretempo-prod`
-- **Build command**: `npm run build`
+- **Build command**: `npm run build` (tsc -b && vite build)
 - **Publish directory**: `dist`
 - **Functions directory**: `netlify/functions`
-- **URL de produção**: Obtida após configurar o site no Netlify (ver `NETLIFY_DEPLOY.md`)
+- **URL de produção**: https://entretempo-app.netlify.app
 
-> ⚠️ **Primeiro deploy**: Siga o guia em `NETLIFY_DEPLOY.md` para conectar o repo ao Netlify. Após configurado, cada push ao GitHub dispara um deploy automático.
+> ⚠️ **Deploy atual**: commit `c579979` empurrado para `main`. Working tree limpo.
+
+---
+
+## 🔐 Autenticação e Segurança
+
+### Supabase Auth
+- **Método**: Email + senha (sem login social)
+- **Arquivos principais**: `src/lib/auth.ts`, `src/components/LoginScreen.tsx`
+- **Sessão**: Gerenciada via `src/App.tsx` — dados sync por user_id no Supabase
+
+### Hardening de Segurança (Frontend/Backend)
+- **Rate limiting**: Implementado em `server/rate-limit.ts` e `netlify/functions/api.ts`
+- **CSP & Headers**: Configurados em `public/_headers` (HSTS, X-Frame-Options, Content-Security-Policy)
+
+### ✅ SUPABASE — Schema executado com sucesso
+- **RLS policies**: Ativas (cada usuário só vê/altera seus próprios itens)
+- **Trigger anti-tamper**: Ativo (não é permitido trocar o dono de um item)
+- **Status**: Pronto para uso
+
+### ⚠️ Configuração de Acesso (SOMENTE EU)
+- **Criar conta**: Se der erro "não tenho acesso à internet" ao tentar criar conta:
+  - Verifique se o Supabase tem **"Enable sign ups"** marcado em: Authentication → Providers → Email
+  - Se estiver desmarcado, marque e tente de novo
+  - Após criar sua conta, **desmarque** "Enable sign ups" para bloquear novos cadastros
 
 ---
 
@@ -74,7 +136,7 @@ git config --global user.email "KleitonRangel@users.noreply.github.com"
 1. Configure o Git corretamente (veja seção acima)
 2. Faça **TODAS** as alterações de uma vez
 3. **Crie/adicione testes de regressão para CUALQUER bug corrigido** (veja seção abaixo)
-4. Rode `npm test` — deve passar no total (ex: 58 → 71 após adicionar novos)
+4. Rode `npm test` — deve passar no total (atual: 97)
 5. Rode `npx vite build` — deve compilar sem erros
 6. Rode `powershell -ExecutionPolicy Bypass -File validate-deploy.ps1` contra a URL existente
 7. **SOMENTE SE TUDO PASSAR:** `git add . → git commit -m "descrição" → git push --force origin main` (UMA ÚNICA VEZ)

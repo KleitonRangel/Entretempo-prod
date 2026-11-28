@@ -61,7 +61,7 @@ describe("App — autenticação", () => {
 
     render(<App />);
 
-    expect(await screen.findByText("Sua fila está livre")).toBeInTheDocument();
+    expect(await screen.findByText("Nada na fila ainda")).toBeInTheDocument();
     expect(loadMock).toHaveBeenCalledWith("user-1");
   });
 });

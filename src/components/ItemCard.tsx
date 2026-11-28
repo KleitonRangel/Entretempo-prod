@@ -60,7 +60,8 @@ export function ItemCard({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="item-row">
+      {/* Drag handle — absolute positioned for grid layout */}
+      {!dragDisabled && (
         <button
           ref={setActivatorNodeRef}
           type="button"
@@ -73,9 +74,11 @@ export function ItemCard({
         >
           <Icon name="grip" size={16} />
         </button>
+      )}
 
+      {/* Cover — full width on top */}
+      <div className="item-cover-wrap">
         <div
-          className="item-open"
           role="button"
           tabIndex={0}
           aria-expanded={expanded}
@@ -88,84 +91,86 @@ export function ItemCard({
           }}
         >
           <Cover src={selectedCoverUrl(item)} title={item.title} type={item.type} className="item-cover" />
-
-          <div className="item-info">
-            <div className="item-topline">
-              <span className={`type-badge ${meta.className}`}>
-                <Icon name={meta.icon} size={13} />
-                {meta.label}
-              </span>
-              {item.inProgress ? (
-                <span className="progress-pill">
-                  <span className="pulse-dot" />
-                  Em andamento
-                </span>
-              ) : null}
-              {item.sample ? <span className="sample-badge">exemplo</span> : null}
-            </div>
-
-            <h3>{item.title}</h3>
-
-            <div className="item-meta">
-              <span className="item-time">
-                <Icon name="clock" size={15} />
-                {formatDuration(itemDuration(item))}
-              </span>
-              <span className="meta-sep">·</span>
-              <span className="item-detail">{itemTimeDetail(item)}</span>
-            </div>
-
-            <p className="item-foot">{itemFootnote(item)}</p>
-          </div>
         </div>
 
-        <div className="item-actions">
-          {item.status === "current" ? (
-            <>
-              <button
-                type="button"
-                className={`rail-button ${item.inProgress ? "is-active" : ""}`}
-                onClick={onToggleProgress}
-                title={item.inProgress ? "Pausar em andamento" : "Marcar como em andamento"}
-                aria-label={
-                  item.inProgress ? "Pausar em andamento" : "Marcar como em andamento"
-                }
-                aria-pressed={item.inProgress}
-              >
-                <Icon name={item.inProgress ? "pause" : "play"} size={15} />
-              </button>
-              <button
-                type="button"
-                className="rail-button"
-                onClick={() => onMove("finished")}
-                title="Finalizar"
-                aria-label={`Finalizar ${item.title}`}
-              >
-                <Icon name="check" size={16} />
-              </button>
-            </>
-          ) : (
+        {/* Overlay: progress pill + chevron */}
+        {item.inProgress && (
+          <span className="progress-pill">
+            <span className="pulse-dot" />
+            Em andamento
+          </span>
+        )}
+        {item.sample ? <span className="sample-badge">exemplo</span> : null}
+
+        <button
+          type="button"
+          className={`rail-button chevron-button ${expanded ? "is-open" : ""}`}
+          onClick={onToggleExpand}
+          aria-expanded={expanded}
+          aria-label={expanded ? "Recolher detalhes" : "Abrir detalhes"}
+        >
+          <Icon name="chevronDown" size={17} />
+        </button>
+
+        {/* Quick actions overlay */}
+        {item.status === "current" && (
+          <>
+            <button
+              type="button"
+              className={`rail-button ${item.inProgress ? "is-active" : ""}`}
+              onClick={(e) => { e.stopPropagation(); onToggleProgress(); }}
+              title={item.inProgress ? "Pausar em andamento" : "Marcar como em andamento"}
+              aria-label={item.inProgress ? "Pausar em andamento" : "Marcar como em andamento"}
+              aria-pressed={item.inProgress}
+            >
+              <Icon name={item.inProgress ? "pause" : "play"} size={15} />
+            </button>
             <button
               type="button"
               className="rail-button"
-              onClick={() => onMove("current")}
-              title="Voltar para Agora"
-              aria-label={`Mover ${item.title} para Agora`}
+              onClick={(e) => { e.stopPropagation(); onMove("finished"); }}
+              title="Finalizar"
+              aria-label={`Finalizar ${item.title}`}
             >
-              <Icon name="arrowUp" size={16} />
+              <Icon name="check" size={16} />
             </button>
-          )}
+          </>
+        )}
 
+        {item.status !== "current" && (
           <button
             type="button"
-            className={`rail-button chevron-button ${expanded ? "is-open" : ""}`}
-            onClick={onToggleExpand}
-            aria-expanded={expanded}
-            aria-label={expanded ? "Recolher detalhes" : "Abrir detalhes"}
+            className="rail-button"
+            onClick={(e) => { e.stopPropagation(); onMove("current"); }}
+            title="Voltar para Agora"
+            aria-label={`Mover ${item.title} para Agora`}
           >
-            <Icon name="chevronDown" size={17} />
+            <Icon name="arrowUp" size={16} />
           </button>
+        )}
+      </div>
+
+      {/* Info — below cover */}
+      <div className="item-info">
+        <div className="item-topline">
+          <span className={`type-badge ${meta.className}`}>
+            <Icon name={meta.icon} size={13} />
+            {meta.label}
+          </span>
         </div>
+
+        <h3>{item.title}</h3>
+
+        <div className="item-meta">
+          <span className="item-time">
+            <Icon name="clock" size={15} />
+            {formatDuration(itemDuration(item))}
+          </span>
+          <span className="meta-sep">·</span>
+          <span className="item-detail">{itemTimeDetail(item)}</span>
+        </div>
+
+        <p className="item-foot">{itemFootnote(item)}</p>
       </div>
 
       {expanded ? (
