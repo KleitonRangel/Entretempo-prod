@@ -11,12 +11,14 @@ import {
   syncToSupabase,
 } from "./lib/storage";
 import { getSession, onAuthChange, signOut } from "./lib/auth";
+import { getCoverOptions } from "./lib/api";
 import { formatCompact, itemDuration } from "./lib/time";
 import { AddItemModal } from "./components/AddItemModal";
 import { CoverPicker } from "./components/CoverPicker";
 import { DataModal } from "./components/DataModal";
 import { Icon } from "./components/Icon";
 import { ItemCard } from "./components/ItemCard";
+import { ItemDetailsModal } from "./components/ItemDetailsModal";
 import { LoginScreen } from "./components/LoginScreen";
 import { Toast } from "./components/Toast";
 
@@ -66,6 +68,7 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const heroRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<number | null>(null);
+  const repairedCovers = useRef<Set<string>>(new Set());
 
   const userId = session?.user.id ?? null;
 
@@ -119,6 +122,45 @@ export default function App() {
       cancelled = true;
     };
   }, [userId]);
+
+  // Recupera capas que ficaram em formato ruim: itens do HowLongToBeat que
+  // foram migrados para arte horizontal (ou estão sem capa) voltam para a box
+  // art oficial 2:3. Uma tentativa por item/sessão.
+  useEffect(() => {
+    if (!userId || itemsLoading) return;
+
+    const pending = items.filter(
+      (item) =>
+        item.type === "game" &&
+        (!item.coverUrl ||
+          (item.source === "HowLongToBeat" && item.coverSource !== "HowLongToBeat") ||
+          item.coverSource === "RAWG") &&
+        !repairedCovers.current.has(item.id),
+    );
+
+    if (pending.length === 0) return;
+
+    for (const item of pending.slice(0, 12)) {
+      repairedCovers.current.add(item.id);
+
+      getCoverOptions(item.title)
+        .then((options) => {
+          // Prefere a box art do HLTB; senão qualquer capa vertical.
+          const cover =
+            options.find(
+              (option) => option.portrait && option.source === "HowLongToBeat",
+            ) ?? options.find((option) => option.portrait);
+          if (cover && cover.url !== item.coverUrl) {
+            patchItem(item.id, { coverUrl: cover.url, coverSource: cover.source });
+          }
+        })
+        .catch(() => {
+          // Sem rede agora: tenta de novo na próxima sessão.
+          repairedCovers.current.delete(item.id);
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, userId, itemsLoading]);
 
   // Sincroniza alterações com o Supabase (debounce para evitar excesso).
   useEffect(() => {
@@ -373,6 +415,10 @@ export default function App() {
     return <LoginScreen />;
   }
 
+  const expandedItem = expandedId
+    ? items.find((item) => item.id === expandedId) ?? null
+    : null;
+
   return (
     <div className="app-shell">
       <div className="ambient ambient-one" />
@@ -562,10 +608,7 @@ export default function App() {
                       onToggleExpand={() =>
                         setExpandedId((current) => (current === item.id ? null : item.id))
                       }
-                      onPatch={(patch) => patchItem(item.id, patch)}
-                      onOpenCover={() => setCoverItemId(item.id)}
                       onMove={(status) => moveItem(item.id, status)}
-                      onDelete={() => deleteItem(item.id)}
                       onToggleProgress={() => toggleProgress(item.id)}
                     />
                   ))}
@@ -591,10 +634,7 @@ export default function App() {
                       onToggleExpand={() =>
                         setExpandedId((current) => (current === item.id ? null : item.id))
                       }
-                      onPatch={(patch) => patchItem(item.id, patch)}
-                      onOpenCover={() => setCoverItemId(item.id)}
                       onMove={(status) => moveItem(item.id, status)}
-                      onDelete={() => deleteItem(item.id)}
                       onToggleProgress={() => toggleProgress(item.id)}
                     />
                   ))}
@@ -650,10 +690,7 @@ export default function App() {
                     onToggleExpand={() =>
                       setExpandedId((current) => (current === item.id ? null : item.id))
                     }
-                    onPatch={(patch) => patchItem(item.id, patch)}
-                    onOpenCover={() => setCoverItemId(item.id)}
                     onMove={(status) => moveItem(item.id, status)}
-                    onDelete={() => deleteItem(item.id)}
                     onToggleProgress={() => toggleProgress(item.id)}
                   />
                 ))}
@@ -706,10 +743,7 @@ export default function App() {
                     onToggleExpand={() =>
                       setExpandedId((current) => (current === item.id ? null : item.id))
                     }
-                    onPatch={(patch) => patchItem(item.id, patch)}
-                    onOpenCover={() => setCoverItemId(item.id)}
                     onMove={(status) => moveItem(item.id, status)}
-                    onDelete={() => deleteItem(item.id)}
                     onToggleProgress={() => toggleProgress(item.id)}
                   />
                 ))}
@@ -765,6 +799,18 @@ export default function App() {
           }}
           onClear={clearAll}
           onClose={() => setDataOpen(false)}
+        />
+      ) : null}
+
+      {expandedItem ? (
+        <ItemDetailsModal
+          item={expandedItem}
+          onClose={() => setExpandedId(null)}
+          onPatch={(patch) => patchItem(expandedItem.id, patch)}
+          onOpenCover={() => setCoverItemId(expandedItem.id)}
+          onMove={(status) => moveItem(expandedItem.id, status)}
+          onDelete={() => deleteItem(expandedItem.id)}
+          onToggleProgress={() => toggleProgress(expandedItem.id)}
         />
       ) : null}
 

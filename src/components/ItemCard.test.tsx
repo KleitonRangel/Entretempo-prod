@@ -1,137 +1,66 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { fireEvent } from "@testing-library/dom";
 import { DndContext } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
 import { ItemCard } from "./ItemCard";
 import type { Item } from "../types";
-import { makeItem, slimeSeasons } from "../test/fixtures";
+import { makeItem } from "../test/fixtures";
 
-const api = vi.hoisted(() => ({
-  getTitleDetails: vi.fn(),
-}));
+function renderCard(item: Item, overrides: Partial<Parameters<typeof ItemCard>[0]> = {}) {
+  const props = {
+    item,
+    expanded: false,
+    dragDisabled: true,
+    onToggleExpand: vi.fn(),
+    onMove: vi.fn(),
+    onToggleProgress: vi.fn(),
+    ...overrides,
+  };
 
-vi.mock("../lib/api", () => api);
-
-function renderCard(item: Item, onPatch = vi.fn()) {
   render(
     <DndContext>
       <SortableContext items={[item.id]}>
-        <ItemCard
-          item={item}
-          expanded
-          dragDisabled
-          onToggleExpand={vi.fn()}
-          onPatch={onPatch}
-          onOpenCover={vi.fn()}
-          onMove={vi.fn()}
-          onDelete={vi.fn()}
-          onToggleProgress={vi.fn()}
-        />
+        <ItemCard {...props} />
       </SortableContext>
     </DndContext>,
   );
-  return onPatch;
+
+  return props;
 }
 
-describe("ItemCard (série sem temporadas salvas)", () => {
-  beforeEach(() => {
-    api.getTitleDetails.mockResolvedValue({
-      id: "tt9054364",
-      type: "series",
-      runtime: 24,
-      episodeMinutes: 24,
-      episodes: 96,
-      seasons: 4,
-      seasonEpisodes: slimeSeasons,
-      description: "",
-      genres: [],
-      rating: "8.0",
-    });
+describe("ItemCard", () => {
+  it("mostra as informações do item sem editor inline", () => {
+    renderCard(makeItem({ title: "Stardew Valley" }));
+
+    expect(screen.getByRole("heading", { name: "Stardew Valley" })).toBeInTheDocument();
+    // O editor só existe no modal de detalhes; o card não pode renderizar campos.
+    expect(document.querySelector(".item-editor")).toBeNull();
+    expect(document.querySelector("input.text-input")).toBeNull();
   });
 
-  it("busca a quebra por temporada ao abrir o item antigo", async () => {
-    const onPatch = renderCard(
-      makeItem({
-        id: "slime-antigo",
-        title: "That Time I Got Reincarnated as a Slime",
-        externalId: "tt9054364",
-        episodes: 96,
-        episodeMinutes: 24,
-        seasons: 4,
-        seasonEpisodes: [],
-        selectedSeasons: [],
-      }),
-    );
+  it("abre os detalhes pelo botão de expandir", () => {
+    const props = renderCard(makeItem({ title: "Hades" }));
 
-    await waitFor(() =>
-      expect(onPatch).toHaveBeenCalledWith(
-        expect.objectContaining({
-          seasonEpisodes: slimeSeasons,
-          seasons: 4,
-          episodes: 96,
-        }),
-      ),
-    );
-    expect(api.getTitleDetails).toHaveBeenCalledWith(
-      "series",
-      "tt9054364",
-      expect.any(AbortSignal),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Abrir detalhes" }));
+
+    expect(props.onToggleExpand).toHaveBeenCalledTimes(1);
   });
 
-  it("mostra as temporadas quando elas já estão salvas", () => {
-    const onPatch = renderCard(
-      makeItem({
-        episodes: 48,
-        episodeMinutes: 24,
-        seasons: 2,
-        seasonEpisodes: slimeSeasons.slice(0, 2),
-        speed: 1.5,
-      }),
-    );
+  it("abre os detalhes clicando na capa", () => {
+    const props = renderCard(makeItem({ title: "Hades" }));
 
-    expect(screen.getByRole("button", { name: /T2.*24 eps/ })).toBeInTheDocument();
-    expect(screen.getByText("2 temp. · 48 eps · 1,5x")).toBeInTheDocument();
-    expect(api.getTitleDetails).not.toHaveBeenCalled();
-    expect(onPatch).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector(".item-cover-wrap [role='button']") as HTMLElement);
+
+    expect(props.onToggleExpand).toHaveBeenCalledTimes(1);
   });
 
-  it("mostra a capa da temporada escolhida", () => {
-    const seasonCover =
-      "https://static.tvmaze.com/uploads/images/original_untouched/190/475422.jpg";
+  it("ações rápidas não abrem o modal", () => {
+    const props = renderCard(makeItem({ title: "Hades", status: "current" }));
 
-    renderCard(
-      makeItem({
-        coverUrl: "https://images.metahub.space/poster/large/tt9054364/img",
-        episodes: 24,
-        episodeMinutes: 24,
-        seasons: 1,
-        selectedSeasons: [2],
-        seasonEpisodes: [
-          { season: 1, episodes: 24 },
-          { season: 2, episodes: 24, coverUrl: seasonCover },
-        ],
-      }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Finalizar Hades" }));
 
-    const image = document.querySelector(".item-cover img");
-    expect(image?.getAttribute("src")).toContain(encodeURIComponent(seasonCover));
-  });
-
-  it("avisa quando o item não tem identificador externo", () => {
-    renderCard(makeItem({ externalId: "", seasonEpisodes: [] }));
-
-    expect(screen.getByText("Este item não tem dados de temporada.")).toBeInTheDocument();
-    expect(api.getTitleDetails).not.toHaveBeenCalled();
-  });
-
-  it("oferece tentar de novo quando a busca falha", async () => {
-    api.getTitleDetails.mockRejectedValueOnce(new Error("sem rede"));
-
-    renderCard(makeItem({ externalId: "tt9054364", seasonEpisodes: [] }));
-
-    expect(
-      await screen.findByRole("button", { name: "Tentar de novo" }, { timeout: 3000 }),
-    ).toBeInTheDocument();
+    expect(props.onMove).toHaveBeenCalledWith("finished");
+    expect(props.onToggleExpand).not.toHaveBeenCalled();
   });
 });

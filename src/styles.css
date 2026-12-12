@@ -1296,10 +1296,28 @@ h1 {
   animation: panel-in 0.22s ease;
 }
 
+/* Editor dentro do modal de detalhes: o modal já aplica padding/fundo. */
+.item-editor.is-modal {
+  padding: 0;
+  border-top: 0;
+  background: none;
+  animation: none;
+}
+
 .editor-side {
   display: flex;
   flex-direction: column;
   gap: 11px;
+}
+
+.item-editor.is-modal .editor-side {
+  max-width: 190px;
+}
+
+@media (max-width: 780px) {
+  .item-editor.is-modal .editor-side {
+    max-width: 150px;
+  }
 }
 
 .editor-cover {
@@ -2152,6 +2170,66 @@ select.text-input {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+.cover-suggestions {
+  display: grid;
+  gap: 10px;
+}
+
+.cover-title-list {
+  display: grid;
+  gap: 6px;
+}
+
+.cover-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #141419;
+  text-align: left;
+  transition: 0.16s ease;
+}
+
+.cover-title-row:hover {
+  border-color: #3a3743;
+  background: #17171d;
+}
+
+.cover-title-row.is-active {
+  border-color: rgba(139, 124, 246, 0.62);
+  background: rgba(139, 124, 246, 0.08);
+}
+
+.cover-title-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cover-title-copy strong {
+  overflow: hidden;
+  color: #ece9f2;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-title-copy small {
+  color: #8a8595;
+  font-size: 11px;
+}
+
+.cover-title-check {
+  display: inline-flex;
+  flex: none;
+  color: #b3a7ff;
 }
 
 .result-card {

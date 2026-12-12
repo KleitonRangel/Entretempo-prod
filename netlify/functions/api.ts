@@ -1,4 +1,8 @@
+import { BROWSER_HEADERS } from "../../server/http.js";
+import { chromeRequest } from "../../server/https-chrome.js";
 import { getScreenDetails, searchScreen } from "../../server/providers/cinemeta.js";
+import { findGameCovers } from "../../server/providers/covers.js";
+import { searchGamesWithFallback } from "../../server/providers/games.js";
 import { getSeasonCovers } from "../../server/providers/tvmaze.js";
 import { clientIp, createRateLimiter } from "../../server/rate-limit.js";
 
@@ -134,7 +138,7 @@ async function apiHandler(request: Request): Promise<Response> {
     try {
       const results =
         type === "game"
-          ? [] // HLTB still blocked, return empty for now
+          ? await searchGamesWithFallback(queryText)
           : await searchScreen(queryText, type === "movie" ? "movie" : "series");
 
       return jsonResponse(request, { results }, 200, { "cache-control": "public, max-age=300" });
@@ -199,6 +203,28 @@ async function apiHandler(request: Request): Promise<Response> {
     }
   }
 
+  // Covers endpoint (box art real para jogos)
+  if (path === "/api/covers") {
+    const type = query.type ?? "game";
+    const title = (query.title ?? "").trim().slice(0, 120);
+
+    if (type !== "game") {
+      return jsonResponse(request, { options: [] }, 200);
+    }
+
+    if (title.length < 2) {
+      return jsonResponse(request, { error: "Informe o título para buscar capas." }, 400);
+    }
+
+    try {
+      const options = await findGameCovers(title);
+      return jsonResponse(request, { options }, 200, { "cache-control": "no-store" });
+    } catch (error) {
+      console.warn("[covers]", error);
+      return jsonResponse(request, { options: [] }, 200);
+    }
+  }
+
   // Image proxy endpoint
   if (path === "/api/image") {
     const rawUrl = (query.url ?? "").slice(0, 2048);
@@ -227,29 +253,52 @@ async function apiHandler(request: Request): Promise<Response> {
         return jsonResponse(request, { error: "Esse endereço não pode ser usado." }, 400);
       }
 
-      const response = await fetch(rawUrl, {
-        headers: {
-          "user-agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-        },
-        redirect: "follow",
-        signal: AbortSignal.timeout(15_000),
-      });
+      const isHltb = host.includes("howlongtobeat.com");
 
-      if (!response.ok) return svgResponse(request);
+      let status = 0;
+      let contentType = "";
+      let buffer: Buffer;
 
-      const contentType = response.headers.get("content-type") ?? "";
+      if (isHltb) {
+        const hltb = await chromeRequest(rawUrl, {
+          timeoutMs: 15_000,
+          headers: {
+            accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            referer: "https://howlongtobeat.com/",
+            "sec-fetch-dest": "image",
+            "sec-fetch-mode": "no-cors",
+            "sec-fetch-site": "same-origin",
+          },
+        });
+        status = hltb.status;
+        contentType = String(hltb.headers["content-type"] ?? "");
+        buffer = hltb.body;
+      } else {
+        const response = await fetch(rawUrl, {
+          headers: {
+            ...BROWSER_HEADERS,
+            accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            referer: urlObj.origin,
+          },
+          redirect: "follow",
+          signal: AbortSignal.timeout(15_000),
+        });
+        status = response.status;
+        contentType = response.headers.get("content-type") ?? "";
+        buffer = Buffer.from(await response.arrayBuffer());
+      }
+
+      if (status < 200 || status >= 300) return svgResponse(request);
+
       if (!contentType.startsWith("image/")) {
         return jsonResponse(request, { error: "O endereço não aponta para uma imagem." }, 415);
       }
 
-      const buffer = Buffer.from(await response.arrayBuffer());
       if (buffer.byteLength > 12 * 1024 * 1024) {
         return jsonResponse(request, { error: "Imagem grande demais." }, 413);
       }
 
-      return new Response(buffer, {
+      return new Response(new Uint8Array(buffer), {
         status: 200,
         headers: {
           "Content-Type": contentType,

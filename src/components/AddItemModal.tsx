@@ -209,7 +209,7 @@ export function AddItemModal({
 
   const searchHint =
     type === "game"
-      ? "Buscamos no HowLongToBeat. A capa e os três tempos ficam salvos no item."
+      ? "Buscamos os tempos no HowLongToBeat e na RAWG. A capa e os tempos ficam salvos no item."
       : type === "movie"
         ? "Buscamos no IMDb. A capa e a duração ficam salvas no item."
         : "Buscamos no IMDb. A capa, a duração e os episódios ficam salvos no item.";
@@ -348,8 +348,10 @@ export function AddItemModal({
                       {result.year ?? "—"} · {result.source}
                     </small>
                   </span>
-                  {result.times?.mainExtra ? (
-                    <span className="result-time">{formatDuration(result.times.mainExtra)}</span>
+                  {result.times?.mainExtra || result.times?.main ? (
+                    <span className="result-time">
+                      {formatDuration(result.times.mainExtra ?? result.times.main)}
+                    </span>
                   ) : null}
                 </button>
               ))}

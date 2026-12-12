@@ -7,11 +7,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   let response: Response;
 
   try {
-    response = await fetch(path, { signal });
+    response = await fetch(path, { signal, ...init });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError("Não foi possível falar com o servidor local. Ele está rodando?");
@@ -50,8 +50,7 @@ export async function getTitleDetails(
   type: "movie" | "series",
   id: string,
   signal?: AbortSignal,
-): Promise<TitleDetails> {
-  const params = new URLSearchParams({ type, id });
+): Promise<TitleDetails> {  const params = new URLSearchParams({ type, id });
   const data = await request<{ details?: TitleDetails }>(`/api/details?${params}`, signal);
   return (
     data?.details ??
@@ -68,4 +67,24 @@ export async function getTitleDetails(
       rating: null,
     } as TitleDetails)
   );
+}
+
+export type CoverOption = {
+  url: string;
+  source: string;
+  label: string;
+  portrait?: boolean;
+};
+
+/** Capas reais de um jogo (box art da Wikipedia, arte da RAWG, capa da Steam). */
+export async function getCoverOptions(
+  title: string,
+  signal?: AbortSignal,
+): Promise<CoverOption[]> {
+  const params = new URLSearchParams({ type: "game", title });
+  // Sem cache do navegador: uma resposta antiga escondia as capas novas.
+  const data = await request<{ options?: CoverOption[] }>(`/api/covers?${params}`, signal, {
+    cache: "no-store",
+  });
+  return Array.isArray(data?.options) ? data.options : [];
 }

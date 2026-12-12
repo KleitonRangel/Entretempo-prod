@@ -42,7 +42,7 @@ export function itemDuration(item: Item): number | null {
 export function itemTimeDetail(item: Item): string {
   if (item.type === "game") {
     const mode = GAME_MODE_META[item.gameTimeMode];
-    return `${mode.short} · HowLongToBeat`;
+    return `${mode.short} · ${item.source || "HowLongToBeat"}`;
   }
 
   if (item.type === "movie") {

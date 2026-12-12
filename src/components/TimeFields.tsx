@@ -189,7 +189,7 @@ export function TimeFields({
           <strong>{formatDuration(gameTimes[gameTimeMode])}</strong>
         </div>
         <p className="field-note">
-          Os três tempos do HowLongToBeat ficam salvos neste item. Edite qualquer valor se precisar.
+          Os tempos ficam salvos neste item. Edite qualquer valor se precisar.
         </p>
       </div>
     );

@@ -1,4 +1,5 @@
-import { cached, fetchJson, toNumber } from "../http.js";
+import { BROWSER_HEADERS, cached, toNumber } from "../http.js";
+import { chromeJson } from "../https-chrome.js";
 
 const BASE = "https://howlongtobeat.com";
 const TOKEN_TTL_MS = 8 * 60 * 1000;
@@ -27,10 +28,12 @@ export type TitleResult = {
   year: number | null;
   coverUrl: string;
   thumbUrl: string;
-  source: "HowLongToBeat";
+  source: string;
   externalUrl: string;
   description?: string;
   platforms?: string[];
+  /** Outras artes do mesmo jogo (usado pelo seletor de capas). */
+  coverCandidates?: string[];
   times: {
     main: number | null;
     mainExtra: number | null;
@@ -45,10 +48,20 @@ async function getToken(force = false): Promise<string> {
     return tokenCache.token;
   }
 
-  const data = await fetchJson<{ token?: string }>(
+  const data = await chromeJson<{ token?: string }>(
     `${BASE}/api/search/site/init?t=${Date.now()}`,
-    { headers: { referer: `${BASE}/`, origin: BASE } },
-    10_000,
+    {
+      headers: {
+        ...BROWSER_HEADERS,
+        accept: "*/*",
+        referer: `${BASE}/`,
+        origin: BASE,
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+      },
+      timeoutMs: 10_000,
+    },
   );
 
   if (!data.token) throw new Error("HowLongToBeat não retornou um token de busca.");
@@ -120,19 +133,24 @@ async function requestSearch(query: string, token: string): Promise<HltbResponse
     useCache: true,
   };
 
-  return fetchJson<HltbResponse>(
+  return chromeJson<HltbResponse>(
     `${BASE}/api/search/site`,
     {
       method: "POST",
       headers: {
+        ...BROWSER_HEADERS,
+        accept: "*/*",
         "content-type": "application/json",
         "x-auth-token": token,
         origin: BASE,
         referer: `${BASE}/`,
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
       },
       body: JSON.stringify(body),
+      timeoutMs: 15_000,
     },
-    15_000,
   );
 }
 

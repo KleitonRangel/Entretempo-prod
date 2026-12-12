@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MediaType, SearchResult } from "../types";
 import { TYPE_META } from "../lib/catalog";
-import { searchTitles } from "../lib/api";
+import { getCoverOptions, searchTitles, type CoverOption } from "../lib/api";
 import { Cover } from "./Cover";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -19,12 +19,43 @@ export function CoverPicker({
   onSelect: (coverUrl: string, source: string) => void;
   onClose: () => void;
 }) {
+  const isGame = type === "game";
   const [query, setQuery] = useState(initialQuery);
+  const [activeTitle, setActiveTitle] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
   const [manualUrl, setManualUrl] = useState(currentCover);
   const [nonce, setNonce] = useState(0);
+  const [titleCovers, setTitleCovers] = useState<CoverOption[]>([]);
+  const [titleCoversLoading, setTitleCoversLoading] = useState(false);
+
+  // Para jogos, busca capas reais do título ativo (box art vertical), não a
+  // arte promocional horizontal que aparece nos resultados de busca.
+  useEffect(() => {
+    if (!isGame || activeTitle.trim().length < 2) {
+      setTitleCovers([]);
+      setTitleCoversLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setTitleCoversLoading(true);
+
+    getCoverOptions(activeTitle, controller.signal)
+      .then((options) => {
+        if (controller.signal.aborted) return;
+        setTitleCovers(options);
+        setTitleCoversLoading(false);
+      })
+      .catch((reason: unknown) => {
+        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        setTitleCovers([]);
+        setTitleCoversLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [isGame, activeTitle]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -69,6 +100,19 @@ export function CoverPicker({
     onClose();
   }
 
+  function chooseTitle(title: string) {
+    setActiveTitle(title);
+    document.getElementById("cover-suggestions")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
+  const portraitCovers = titleCovers.filter((option) => option.portrait);
+  const shownCovers = portraitCovers.length > 0 ? portraitCovers : titleCovers;
+  const onlyHorizontal = portraitCovers.length === 0 && titleCovers.length > 0;
+  const optionCount = `${shownCovers.length} ${shownCovers.length === 1 ? "opção" : "opções"}`;
+
   return (
     <Modal
       eyebrow="Personalizar"
@@ -100,15 +144,73 @@ export function CoverPicker({
     >
       <div className="cover-picker">
         <p className="search-hint">
-          Buscando capas de {TYPE_META[type].plural.toLowerCase()} para “{initialQuery}”.
+          {isGame
+            ? `Capas de “${activeTitle}”. Escolha a que combina melhor com o card.`
+            : `Buscando capas de ${TYPE_META[type].plural.toLowerCase()} para “${initialQuery}”.`}
         </p>
+
+        {isGame ? (
+          <section className="cover-suggestions" id="cover-suggestions">
+            <div className="results-head">
+              <h3>Capas de “{activeTitle}”</h3>
+              {titleCoversLoading ? (
+                <span>carregando...</span>
+              ) : shownCovers.length > 0 ? (
+                <span>{optionCount}</span>
+              ) : null}
+            </div>
+
+            {titleCoversLoading ? (
+              <div className="result-grid result-grid-small" aria-hidden="true">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div className="result-skeleton" key={index}>
+                    <span className="skeleton-cover" />
+                    <span className="skeleton-line" />
+                  </div>
+                ))}
+              </div>
+            ) : shownCovers.length > 0 ? (
+              <div className="result-grid result-grid-small">
+                {shownCovers.map((option) => (
+                  <button
+                    type="button"
+                    className={`result-card ${option.url === currentCover ? "is-selected" : ""}`}
+                    key={option.url}
+                    onClick={() => {
+                      onSelect(option.url, option.source);
+                      onClose();
+                    }}
+                  >
+                    <Cover
+                      src={option.url}
+                      title={`${activeTitle} — ${option.label}`}
+                      type={type}
+                      className="result-cover"
+                    />
+                    <span className="result-copy">
+                      <strong>{option.label}</strong>
+                      <small>{option.source}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {onlyHorizontal ? (
+              <p className="field-note">
+                Só encontramos arte promocional (horizontal) para este título. Uma capa vertical pode
+                vir de outro resultado abaixo.
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <label className="search-input">
           <Icon name="search" size={17} />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar outro título..."
+            placeholder={isGame ? "Buscar outro jogo..." : "Buscar outro título..."}
             autoComplete="off"
             spellCheck={false}
           />
@@ -149,33 +251,64 @@ export function CoverPicker({
             ))}
           </div>
         ) : results.length > 0 ? (
-          <div className="result-grid result-grid-small">
-            {results.map((result) => (
-              <button
-                type="button"
-                className={`result-card ${result.coverUrl === currentCover ? "is-selected" : ""}`}
-                key={`${result.type}-${result.id}`}
-                onClick={() => {
-                  if (!result.coverUrl) return;
-                  onSelect(result.coverUrl, result.source);
-                  onClose();
-                }}
-              >
-                <Cover
-                  src={result.thumbUrl || result.coverUrl}
-                  title={result.title}
-                  type={type}
-                  className="result-cover"
-                />
-                <span className="result-copy">
-                  <strong>{result.title}</strong>
-                  <small>
-                    {result.year ?? "—"} · {result.source}
-                  </small>
-                </span>
-              </button>
-            ))}
-          </div>
+          isGame ? (
+            <>
+              <div className="results-head">
+                <h3>Trocar de jogo</h3>
+                <span>{results.length} resultados</span>
+              </div>
+              <div className="cover-title-list">
+                {results.map((result) => (
+                  <button
+                    type="button"
+                    className={`cover-title-row ${result.title === activeTitle ? "is-active" : ""}`}
+                    key={`${result.type}-${result.id}`}
+                    onClick={() => chooseTitle(result.title)}
+                  >
+                    <span className="cover-title-copy">
+                      <strong>{result.title}</strong>
+                      <small>
+                        {result.year ?? "—"} · {result.source}
+                      </small>
+                    </span>
+                    {result.title === activeTitle ? (
+                      <span className="cover-title-check">
+                        <Icon name="check" size={15} />
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="result-grid result-grid-small">
+              {results.map((result) => (
+                <button
+                  type="button"
+                  className={`result-card ${result.coverUrl === currentCover ? "is-selected" : ""}`}
+                  key={`${result.type}-${result.id}`}
+                  onClick={() => {
+                    if (!result.coverUrl) return;
+                    onSelect(result.coverUrl, result.source);
+                    onClose();
+                  }}
+                >
+                  <Cover
+                    src={result.thumbUrl || result.coverUrl}
+                    title={result.title}
+                    type={type}
+                    className="result-cover"
+                  />
+                  <span className="result-copy">
+                    <strong>{result.title}</strong>
+                    <small>
+                      {result.year ?? "—"} · {result.source}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )
         ) : query.trim().length >= 2 ? (
           <div className="search-state compact">
             <div>

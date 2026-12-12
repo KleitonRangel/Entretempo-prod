@@ -1,6 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
+// Pilha de modais abertos: só o do topo responde a Esc e trava o scroll.
+const modalStack: symbol[] = [];
+
 export function Modal({
   eyebrow,
   title,
@@ -18,13 +21,18 @@ export function Modal({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
+  const idRef = useRef<symbol>(Symbol("modal"));
   closeRef.current = onClose;
 
   useEffect(() => {
+    const id = idRef.current;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalStack.push(id);
     document.body.classList.add("modal-open");
 
     const handleKey = (event: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== id) return;
+
       if (event.key === "Escape") {
         event.preventDefault();
         closeRef.current();
@@ -67,8 +75,14 @@ export function Modal({
     return () => {
       document.removeEventListener("keydown", handleKey);
       window.clearTimeout(timer);
-      document.body.classList.remove("modal-open");
-      previous?.focus();
+
+      const index = modalStack.indexOf(id);
+      if (index !== -1) modalStack.splice(index, 1);
+
+      if (modalStack.length === 0) {
+        document.body.classList.remove("modal-open");
+        previous?.focus();
+      }
     };
   }, []);
 

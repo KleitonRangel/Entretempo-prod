@@ -2,10 +2,26 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { BROWSER_HEADERS } from "./http.js";
+import { chromeRequest } from "./https-chrome.js";
 import { getScreenDetails, searchScreen } from "./providers/cinemeta.js";
-import { searchGames, warmUpHowLongToBeat } from "./providers/hltb.js";
+import { findGameCovers } from "./providers/covers.js";
+import { searchGamesWithFallback } from "./providers/games.js";
+import { warmUpHowLongToBeat } from "./providers/hltb.js";
 import { getSeasonCovers } from "./providers/tvmaze.js";
 import { clientIp, createRateLimiter } from "./rate-limit.js";
+
+// Carrega .env.local no servidor de dev (em produção o Netlify injeta as variáveis).
+const envFile = path.resolve(process.cwd(), ".env.local");
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!match) continue;
+    const [, key, raw] = match;
+    if (process.env[key] !== undefined) continue;
+    process.env[key] = raw.replace(/^['"]|['"]$/g, "");
+  }
+}
 
 const app = express();
 const port = Number(process.env.API_PORT || 8787);
@@ -53,7 +69,7 @@ app.get("/api/search", async (request, response) => {
   try {
     const results =
       type === "game"
-        ? await searchGames(query)
+        ? await searchGamesWithFallback(query)
         : await searchScreen(query, type === "movie" ? "movie" : "series");
 
     response.setHeader("cache-control", "public, max-age=300");
@@ -114,12 +130,36 @@ function evictImages(): void {
 }
 
 async function fetchImage(url: URL): Promise<CachedImage> {
+  const isHltb = url.hostname.includes("howlongtobeat.com");
+
+  if (isHltb) {
+    const response = await chromeRequest(url.toString(), {
+      timeoutMs: 15_000,
+      headers: {
+        accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        referer: "https://howlongtobeat.com/",
+        "sec-fetch-dest": "image",
+        "sec-fetch-mode": "no-cors",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+
+    if (response.status < 200 || response.status >= 300) {
+      throw new ImageResponseError(502);
+    }
+
+    const contentType = String(response.headers["content-type"] ?? "");
+    if (!contentType.startsWith("image/")) throw new ImageResponseError(415);
+    if (response.body.byteLength > 12 * 1024 * 1024) throw new ImageResponseError(413);
+
+    return { buffer: response.body, contentType, expiresAt: Date.now() + IMAGE_TTL_MS };
+  }
+
   const upstream = await fetch(url, {
     headers: {
-      "user-agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      ...BROWSER_HEADERS,
       accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-      referer: url.hostname.includes("howlongtobeat.com") ? "https://howlongtobeat.com/" : url.origin,
+      referer: url.origin,
     },
     redirect: "follow",
     signal: AbortSignal.timeout(15_000),
@@ -175,6 +215,32 @@ const PLACEHOLDER_SVG = `<?xml version="1.0" encoding="UTF-8"?>
   <polygon points="180,210 260,250 180,290" fill="#5b4bb7"/>
   <text x="200" y="400" text-anchor="middle" fill="#8a8abf" font-family="sans-serif" font-size="18">Sem imagem</text>
 </svg>`;
+
+app.get("/api/covers", async (request, response) => {
+  const type = String(request.query.type ?? "game");
+  const title = String(request.query.title ?? "").trim().slice(0, 120);
+
+  if (type !== "game") {
+    response.json({ options: [] });
+    return;
+  }
+
+  if (title.length < 2) {
+    response.status(400).json({ error: "Informe o título para buscar capas." });
+    return;
+  }
+
+  try {
+    const options = await findGameCovers(title);
+    // Capas mudam quando melhoramos as fontes; não deixe o navegador guardar
+    // uma resposta antiga (era a causa de aparecer só a arte horizontal).
+    response.setHeader("cache-control", "no-store");
+    response.json({ options });
+  } catch (error) {
+    console.warn("[covers]", error instanceof Error ? error.message : error);
+    response.json({ options: [] });
+  }
+});
 
 app.get("/api/image", async (request, response) => {
   const raw = String(request.query.url ?? "").slice(0, 2048);

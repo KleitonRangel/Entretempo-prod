@@ -2,9 +2,19 @@
   command = "npm run build"
   publish = "dist"
 
+[build.environment]
+  # Chaves públicas do Supabase ficam embutidas no bundle (VITE_*) e na CSP do
+  # _headers. Elas são públicas por natureza (URL + anon key); sem isso o
+  # secrets scanning do Netlify falha o deploy.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_SUPABASE_URL,VITE_SUPABASE_ANON_KEY"
+
 [functions]
   node_bundler = "esbuild"
   directory = "netlify/functions"
+
+# Mantém o Supabase ativo (o plano free pausa após ~7 dias sem atividade).
+[functions."keep-alive"]
+  schedule = "@daily"
 
 [[redirects]]
   from = "/api/*"

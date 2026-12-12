@@ -1,6 +1,19 @@
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+/**
+ * Cabeçalhos de um Chrome real. O HowLongToBeat (Cloudflare) devolve uma
+ * página HTML anti-bot para requisições que só têm User-Agent, então os
+ * provedores e o proxy de imagens reutilizam este conjunto.
+ */
+export const BROWSER_HEADERS = {
+  "user-agent": USER_AGENT,
+  "accept-language": "en-US,en;q=0.9",
+  "sec-ch-ua": '"Chromium";v="131", "Not_A Brand";v="24"',
+  "sec-ch-ua-mobile": "?0",
+  "sec-ch-ua-platform": '"Windows"',
+} as const;
+
 type CacheEntry = {
   expiresAt: number;
   value: unknown;

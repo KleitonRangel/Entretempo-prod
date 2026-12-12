@@ -28,3 +28,12 @@ export function seasonCoverUrl(
 ): string | null {
   return seasonEpisodes.find((entry) => entry.season === season)?.coverUrl ?? null;
 }
+
+/**
+ * Capas antigas do HowLongToBeat: o endereço fica salvo no item, mas o site
+ * bloqueia o download de imagens por IPs de servidor. Esses itens precisam
+ * ser migrados para uma fonte que o proxy consegue buscar (Wikipedia/RAWG/Steam).
+ */
+export function isBlockedLegacyCover(url: string): boolean {
+  return /^https?:\/\/(?:www\.)?howlongtobeat\.com\//i.test(url.trim());
+}

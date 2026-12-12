@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seasonCoverUrl, selectedCoverUrl } from "./cover";
+import { isBlockedLegacyCover, seasonCoverUrl, selectedCoverUrl } from "./cover";
 import { makeItem, seasonCovers, slimeSeasons } from "../test/fixtures";
 
 const seasonsWithCovers = slimeSeasons.map((entry) => ({
@@ -51,5 +51,22 @@ describe("selectedCoverUrl", () => {
   it("encontra a capa de uma temporada específica", () => {
     expect(seasonCoverUrl(seasonsWithCovers, 1)).toBe(seasonCovers[1]);
     expect(seasonCoverUrl(seasonsWithCovers, 4)).toBeNull();
+  });
+});
+
+describe("isBlockedLegacyCover", () => {
+  it("detecta capas salvas do HowLongToBeat (bloqueadas no proxy)", () => {
+    expect(
+      isBlockedLegacyCover("https://howlongtobeat.com/games/68151_Elden_Ring.jpg?width=400"),
+    ).toBe(true);
+    expect(isBlockedLegacyCover("https://www.howlongtobeat.com/games/1_Game.jpg")).toBe(true);
+  });
+
+  it("não marca capas acessíveis", () => {
+    expect(isBlockedLegacyCover("https://media.rawg.io/media/games/star-fox.jpg")).toBe(false);
+    expect(
+      isBlockedLegacyCover("https://upload.wikimedia.org/wikipedia/en/0/0a/Minish_Cap.png"),
+    ).toBe(false);
+    expect(isBlockedLegacyCover("")).toBe(false);
   });
 });
